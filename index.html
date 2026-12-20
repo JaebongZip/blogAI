@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1D2733">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-180.png">
+<title>AI 사무실</title>
+<style>
+:root{--ink:#1D2733;--mute:#66727F;--paper:#F3F5F7;--card:#fff;--line:#D9DFE5;--acc:#2F4FD8;--ok:#1F8A70;--warn:#B7791F;--bad:#B3392F}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:16px/1.5 -apple-system,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:var(--ink);background:var(--paper)}
+#app{display:flex;flex-direction:column;height:100%;padding-top:env(safe-area-inset-top)}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px}
+h1{font-size:20px;margin:0}
+main{flex:1;overflow-y:auto;padding:0 16px 16px}
+nav{display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:8px 0 6px;font:inherit;font-size:12px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
+nav button.on{color:var(--acc);font-weight:600}
+nav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.badge{position:absolute;top:2px;left:55%;background:var(--bad);color:#fff;border-radius:99px;font-size:11px;min-width:18px;padding:0 5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.mute{color:var(--mute);font-size:14px}.pre{white-space:pre-wrap;margin:6px 0}
+.chip{font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.c-보고됨,.c-대기{color:var(--acc);border-color:var(--acc)}.c-승인됨,.c-승인{color:var(--ok);border-color:var(--ok)}
+.c-수정요청{color:var(--warn);border-color:var(--warn)}.c-반려{color:var(--bad);border-color:var(--bad)}
+.alert{display:block;width:100%;text-align:left;border:0;border-radius:10px;padding:14px;margin-bottom:12px;font:inherit;font-weight:600;background:var(--ink);color:#fff}
+.alert.zero{background:var(--card);color:var(--mute);border:1px solid var(--line);font-weight:400}
+button.p,button.s,button.d{font:inherit;border-radius:8px;padding:9px 14px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}button.d{color:var(--bad)}
+input,select,textarea{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff;margin:4px 0 10px}
+label{font-size:14px;color:var(--mute)}.btns{display:flex;gap:8px;flex-wrap:wrap}
+.err{color:var(--bad);margin:8px 0}.empty{text-align:center;color:var(--mute);padding:40px 0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc)}
+</style></head><body><div id="app"></div>
+<script>
+const LS='aiOffice';let cfg=JSON.parse(localStorage.getItem(LS)||'null');
+let D={staff:[],tasks:[],reports:[]},S={tab:'office',form:false,err:'',busy:false};
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sn=id=>(D.staff.find(s=>s.직원ID===id)||{}).이름||id;
+const tt=id=>(D.tasks.find(t=>t.업무ID===id)||{}).제목||id;
+const chip=t=>`<span class="chip c-${esc(t)}">${esc(t)}</span>`;
+const pending=()=>D.reports.filter(r=>r.결재상태==='대기');
+const OPEN=['지시','보고됨','승인됨','수정요청'];
+async function api(action,p){
+  const r=await fetch(cfg.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({key:cfg.key,action},p||{}))});
+  const j=await r.json();if(!j.ok)throw new Error(j.error);return j.data;
+}
+async function load(){
+  S.busy=true;S.err='';render();
+  try{D=await api('listAll');}catch(e){S.err='불러오지 못했습니다: '+e.message;}
+  S.busy=false;render();
+}
+const ICON={office:'<path d="M4 21V5l8-2 8 2v16M9 9h2M13 9h2M9 13h2M13 13h2M10 21v-4h4v4"/>',msg:'<path d="M4 5h16v11H9l-5 4z"/>',task:'<path d="M5 4h14v17H5zM9 9h6M9 13h6"/>',appr:'<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',cal:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/>'};
+const TABS=[['office','사무실','office'],['msg','메신저','msg'],['task','업무','task'],['appr','결재','appr'],['cal','일정','cal']];
+function office(){
+  const p=pending().length;
+  let h=p?`<button class="alert" data-act="tab" data-t="appr">결재 대기 ${p}건</button>`:'<div class="alert zero">결재 대기 없음</div>';
+  h+=D.staff.map(s=>{const n=D.tasks.filter(t=>t.담당직원ID===s.직원ID&&OPEN.includes(t.상태)).length;
+    return `<div class="card"><div class="row"><b>${esc(s.이름)}</b><span class="mute">진행 업무 ${n}건</span></div><div class="mute">${esc(s.역할)}</div></div>`}).join('');
+  return h+'<p class="mute"><button class="s" data-act="logout">서버 설정 다시 입력</button></p>';
+}
+function tasks(){
+  let h='';
+  if(S.form){
+    h=`<div class="card"><label>제목</label><input id="f-t"><label>내용</label><textarea id="f-c" rows="4"></textarea>
+    <label>담당 직원</label><select id="f-s">${D.staff.map(s=>`<option value="${esc(s.직원ID)}">${esc(s.이름)}</option>`).join('')}</select>
+    <label>마감일</label><input id="f-d" type="date"><div class="btns"><button class="p" data-act="saveTask">업무 지시</button><button class="s" data-act="cancel">취소</button></div></div>`;
+  }else h='<p><button class="p" data-act="newTask">업무 지시하기</button></p>';
+  const L=D.tasks.slice().sort((a,b)=>b.업무ID<a.업무ID?-1:1);
+  return h+(L.length?L.map(t=>`<div class="card"><div class="row"><b>${esc(t.제목)}</b>${chip(t.상태)}</div><div class="mute">${esc(sn(t.담당직원ID))}${t.마감일?' · 마감 '+esc(t.마감일):''}</div>${t.내용?`<div class="pre">${esc(t.내용)}</div>`:''}</div>`).join(''):'<div class="empty">아직 지시한 업무가 없습니다. 위 버튼으로 첫 업무를 지시하세요.</div>');
+}
+function appr(){
+  const P=pending(),O=D.reports.filter(r=>r.결재상태!=='대기').slice().sort((a,b)=>b.결재일시<a.결재일시?-1:1).slice(0,10);
+  const head=r=>`<div class="row"><b>${esc(tt(r.업무ID))}</b>${chip(r.결재상태)}</div><div class="mute">${esc(sn(r.직원ID))} 보고 ${esc(r.보고일시)}</div><div class="pre">${esc(r.보고내용)}</div>`;
+  let h=P.length?P.map(r=>`<div class="card">${head(r)}<textarea id="c-${esc(r.보고ID)}" rows="2" placeholder="의견 (수정 요청·반려는 필수)"></textarea>
+    <div class="btns"><button class="p" data-act="decide" data-d="승인" data-id="${esc(r.보고ID)}">승인</button><button class="s" data-act="decide" data-d="수정요청" data-id="${esc(r.보고ID)}">수정 요청</button><button class="d" data-act="decide" data-d="반려" data-id="${esc(r.보고ID)}">반려</button></div></div>`).join(''):'<div class="empty">결재할 보고가 없습니다.</div>';
+  if(O.length)h+='<p class="mute">최근 결재</p>'+O.map(r=>`<div class="card">${head(r)}${r.결재의견?`<div class="mute">의견: ${esc(r.결재의견)}</div>`:''}</div>`).join('');
+  return h;
+}
+function setupView(){
+  return `<div id="app"><header><h1>AI 사무실</h1></header><main><div class="card"><label>서버 주소 (웹 앱 URL)</label><input id="s-u" inputmode="url" placeholder="https://script.google.com/macros/s/.../exec">
+  <label>접속키</label><input id="s-k" type="password"><div class="btns"><button class="p" data-act="saveCfg">연결</button></div><div class="err">${esc(S.err)}</div>
+  <div class="mute">접속키는 이 폰에만 저장됩니다.</div></div></main></div>`;
+}
+function render(){
+  const a=document.getElementById('app');
+  if(!cfg){a.outerHTML=setupView();return;}
+  const body={office:office,task:tasks,appr:appr}[S.tab];
+  const main=body?body():`<div class="empty">${S.tab==='msg'?'메신저':'일정'}는 다음 단계에서 추가됩니다.</div>`;
+  const p=pending().length;
+  a.innerHTML=`<header><h1>${TABS.find(t=>t[0]===S.tab)[1]}</h1><button class="s" data-act="refresh">${S.busy?'불러오는 중':'새로고침'}</button></header>
+  <main>${S.err?`<div class="err">${esc(S.err)}</div>`:''}${main}</main>
+  <nav>${TABS.map(t=>`<button class="${S.tab===t[0]?'on':''}" data-act="tab" data-t="${t[0]}"><svg viewBox="0 0 24 24">${ICON[t[2]]}</svg>${t[1]}${t[0]==='appr'&&p?`<span class="badge">${p}</span>`:''}</button>`).join('')}</nav>`;
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const act=b.dataset.act;
+  try{
+    if(act==='tab'){S.tab=b.dataset.t;S.form=false;render();}
+    else if(act==='refresh')load();
+    else if(act==='newTask'){S.form=true;render();}
+    else if(act==='cancel'){S.form=false;render();}
+    else if(act==='logout'){localStorage.removeItem(LS);cfg=null;S.err='';render();}
+    else if(act==='saveCfg'){
+      const c={url:document.getElementById('s-u').value.trim(),key:document.getElementById('s-k').value.trim()};
+      cfg=c;try{await api('ping');localStorage.setItem(LS,JSON.stringify(c));S.err='';document.getElementById('app').outerHTML='<div id="app"></div>';load();}
+      catch(x){cfg=null;S.err='연결 실패: '+x.message;render();}
+    }
+    else if(act==='saveTask'){
+      await api('createTask',{title:document.getElementById('f-t').value,content:document.getElementById('f-c').value,staffId:document.getElementById('f-s').value,due:document.getElementById('f-d').value});
+      S.form=false;await load();
+    }
+    else if(act==='decide'){
+      const d=b.dataset.d,id=b.dataset.id,c=document.getElementById('c-'+id).value.trim();
+      if(d!=='승인'&&!c){S.err='수정 요청과 반려는 의견을 적어 주세요';render();return;}
+      if(d==='승인'&&!confirm('승인하면 직원이 실행합니다. 승인할까요?'))return;
+      await api('decide',{reportId:id,decision:d,comment:c});await load();
+    }
+  }catch(x){S.err=x.message;render();}
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cfg)load();});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+cfg?load():render();
+</script></body></html>
